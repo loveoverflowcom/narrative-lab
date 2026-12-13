@@ -1,0 +1,18 @@
+name = "narrative-lab"
+version = "0.1.0"
+defaultTargets = ["NarrativeLab", "Stories", "Examples", "Tests"]
+
+[[lean_lib]]
+name = "NarrativeLab"
+
+[[lean_lib]]
+name = "Stories"
+globs = ["Stories.+"]
+
+[[lean_lib]]
+name = "Examples"
+globs = ["Examples.+"]
+
+[[lean_lib]]
+name = "Tests"
+globs = ["Tests.+"]

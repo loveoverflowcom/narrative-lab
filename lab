@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Tạo truyện và chạy Lean trong dự án Narrative Lab."""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+os.chdir(ROOT)
+version = Path("lean-toolchain").read_text().strip().split(":v")[-1]
+local = ROOT / ".tools" / f"lean-{version}-linux" / "bin"
+if (local / "lake").is_file():
+    os.environ["PATH"] = str(local) + os.pathsep + os.environ["PATH"]
+
+
+def story_id(value):
+    if not re.fullmatch(r"[A-Z][A-Za-z0-9_]*", value):
+        raise argparse.ArgumentTypeError("Dùng mã bắt đầu bằng A–Z, ví dụ MuaHe1998.")
+    return value
+
+
+def lake(*args, source=None):
+    if not shutil.which("lake"):
+        raise SystemExit(f"Cần Lean {version} và Lake. Xem README.md.")
+    status = subprocess.run(["lake", *args], input=source, text=True).returncode
+    if status:
+        raise SystemExit(status)
+
+
+def create(key, title):
+    path = Path("Stories") / key
+    files = {}
+    for name in ["World.lean", "Outline.lean", "Checks.lean", "Notes.md"]:
+        template = (Path("Templates") / name).read_text(encoding="utf-8")
+        files[name] = template.replace("__ID__", key).replace("__TITLE__", title)
+    try:
+        path.mkdir()
+    except FileExistsError:
+        raise SystemExit(f"{path} đã tồn tại. Giữ nguyên nội dung.")
+    for name, content in files.items():
+        with (path / name).open("x", encoding="utf-8") as handle:
+            handle.write(content)
+    print(f"Đã tạo {path}. Bắt đầu tại {path}/Notes.md.", flush=True)
+
+
+def check(key):
+    if not (Path("Stories") / key / "Checks.lean").is_file():
+        raise SystemExit(f"Không tìm thấy Stories/{key}/Checks.lean.")
+    lake("build", f"Stories.{key}.Checks")
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+commands = parser.add_subparsers(required=True, dest="cmd")
+new = commands.add_parser("new", help="Tạo và kiểm tra một truyện mới")
+new.add_argument("key", type=story_id)
+new.add_argument("title", nargs="?")
+verify = commands.add_parser("check", help="Kiểm tra toàn dự án hoặc một truyện")
+verify.add_argument("key", nargs="?", type=story_id)
+run = commands.add_parser("run", help="Chạy dàn ý và xem bước bị từ chối đầu tiên")
+run.add_argument("key", type=story_id)
+commands.add_parser("inspect", help="Xem kết quả chạy hai ví dụ và kiểm tra tiên đề")
+args = parser.parse_args()
+if args.cmd == "new":
+    create(args.key, args.title or args.key)
+    check(args.key)
+elif args.cmd == "run":
+    module = f"Stories.{args.key}.Outline"
+    lake("build", module)
+    lake("env", "lean", "--stdin", source=(
+        f"import {module}\nopen Stories.{args.key}\n"
+        "#eval NarrativeLab.run step start outline\n"
+    ))
+elif args.cmd == "inspect":
+    lake("build", "Examples")
+    lake("env", "lean", "Inspect.lean")
+elif args.key:
+    check(args.key)
+else:
+    lake("build")
